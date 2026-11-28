@@ -1,0 +1,9 @@
+// Cloudflare-Konfiguration: Die Karte besteht nur aus statischen Dateien im Ordner public.
+// Gilt auch für Vorschau-Versionen anderer Branches (wrangler versions upload).
+{
+  "name": "schoren-map",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public"
+  }
+}
