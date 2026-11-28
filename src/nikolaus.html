@@ -279,6 +279,18 @@ const ADDR = /*ADDR*/;
 const GRENZE = /*GRENZE*/;
 const STREETS = /*STREETS*/;
 const BUILDINGS = /*BUILDINGS*/;
+/* Ergänzungen nur für die Nikolaus-Route, ausserhalb des Wichtelweg-Quartiers (swisstopo, Stand 28.11.2026).
+   Ohne Hausumriss, deshalb als Punkt dargestellt. */
+ADDR.push(
+  {id: 102118898, egid: 1070658, edid: 0, str: 'Tambourenstrasse', nr: '1', zone: 'rand', neben: false, lat: 47.422115, lng: 9.356932},
+  {id: 100624212, egid: 1070662, edid: 0, str: 'Tambourenstrasse', nr: '5', zone: 'rand', neben: false, lat: 47.422264, lng: 9.35688}
+);
+// Südliches Stück der Tambourenstrasse bis zum Anschluss an die bestehende Linie (47.423512, 9.357697)
+STREETS.push({name: 'Tambourenstrasse', labels: [[47.4226, 9.357066, -75]], lines: [[
+  [47.421774, 9.357202], [47.421768, 9.357151], [47.421771, 9.357119], [47.421791, 9.357076], [47.421825, 9.357052], [47.42187, 9.357041],
+  [47.422, 9.357031], [47.422125, 9.357008], [47.42223, 9.357003], [47.422377, 9.357011], [47.422493, 9.35703], [47.422625, 9.357066],
+  [47.422798, 9.357129], [47.422937, 9.357195], [47.423088, 9.357283], [47.423217, 9.357365], [47.423316, 9.357447], [47.423398, 9.357544],
+  [47.423499, 9.35768], [47.423512, 9.357697]]]});
 const BEARING = 225;
 const GEHTEMPO = 70;   // Meter pro Minute, gemütlich mit Sack
 
