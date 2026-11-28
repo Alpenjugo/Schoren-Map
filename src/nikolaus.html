@@ -373,6 +373,12 @@ const db = {
     }
     await this.write('POST', 'nikolaus_stopps?on_conflict=egaid', rows);
   },
+  // Felder eines bestehenden Stopps ändern (PATCH). Ein Upsert mit nur einzelnen Feldern
+  // scheitert in Postgres an «reihenfolge not null», weil zuerst die ganze neue Zeile geprüft wird.
+  async update(egaid, fields) {
+    if (DEMO) { store.set(DEMO_KEY, (store.get(DEMO_KEY) || []).map(x => x.egaid === egaid ? {...x, ...fields} : x)); return; }
+    await this.write('PATCH', `nikolaus_stopps?egaid=eq.${encodeURIComponent(egaid)}`, fields);
+  },
   async remove(egaid) {
     if (DEMO) { store.set(DEMO_KEY, (store.get(DEMO_KEY) || []).filter(x => x.egaid !== egaid)); return; }
     await this.write('DELETE', `nikolaus_stopps?egaid=eq.${encodeURIComponent(egaid)}`);
@@ -680,7 +686,7 @@ document.getElementById('map').addEventListener('change', async e => {
     if (val === undefined) { toast('Zeit im Format HH.MM eingeben, z. B. 17.30.', true); inp.value = zeitKurz(r.zeit); return; }
     inp.value = zeitKurz(val);
   }
-  try { await db.upsert([{egaid: id, [f]: val}]); r[f] = val; if (info) info.textContent = 'Gespeichert'; renderAll(); }
+  try { await db.update(id, {[f]: val}); r[f] = val; if (info) info.textContent = 'Gespeichert'; renderAll(); }
   catch (err) { toast(err.message, true); if (!isAdmin()) renderAdmin(); }
 });
 document.getElementById('map').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-f]')) e.target.blur(); });
