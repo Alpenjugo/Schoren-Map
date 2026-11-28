@@ -279,6 +279,12 @@ const ADDR = /*ADDR*/;
 const GRENZE = /*GRENZE*/;
 const STREETS = /*STREETS*/;
 const BUILDINGS = /*BUILDINGS*/;
+/* Treppe zwischen Sonnenbergstrasse (bei 13a) und Schorenstrasse 41/43, fehlt in den Strassendaten.
+   Verlauf aus swissTLM3D (Fussweg), Stand 28.11.2026. Nur auf der Nikolaus-Karte. */
+STREETS.push({name: 'Treppe', labels: [], lines: [[
+  [47.426352, 9.36009], [47.426333, 9.36012], [47.426308, 9.360087], [47.4263, 9.360076], [47.426288, 9.360099], [47.426237, 9.360177],
+  [47.426187, 9.360138], [47.426139, 9.360113], [47.426093, 9.360106], [47.426047, 9.36011], [47.42602, 9.360147], [47.425961, 9.360141],
+  [47.425933, 9.360151]]]});
 const BEARING = 225;
 const GEHTEMPO = 70;   // Meter pro Minute, gemütlich mit Sack
 
