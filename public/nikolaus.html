@@ -3771,6 +3771,11 @@ STREETS.push({name: 'Treppe', labels: [], lines: [[
   [47.426352, 9.36009], [47.426333, 9.36012], [47.426308, 9.360087], [47.4263, 9.360076], [47.426288, 9.360099], [47.426237, 9.360177],
   [47.426187, 9.360138], [47.426139, 9.360113], [47.426093, 9.360106], [47.426047, 9.36011], [47.42602, 9.360147], [47.425961, 9.360141],
   [47.425933, 9.360151]]]});
+// Fussweg von der Sonnenbergstrasse zur Ostseite von Tambourenstrasse 30 (swissTLM3D)
+STREETS.push({name: 'Weg', labels: [], lines: [[
+  [47.425205, 9.358072], [47.425215, 9.358027], [47.425211, 9.358008], [47.425189, 9.357972], [47.425163, 9.357937], [47.425132, 9.357902],
+  [47.425088, 9.357854], [47.425064, 9.357817], [47.425048, 9.35778], [47.425041, 9.357745], [47.425039, 9.357694], [47.425042, 9.357638],
+  [47.425052, 9.357588], [47.425053, 9.357526], [47.425046, 9.357451], [47.42505, 9.357411]]]});
 const BEARING = 225;
 const GEHTEMPO = 70;   // Meter pro Minute, gemütlich mit Sack
 
@@ -3986,10 +3991,19 @@ const netz = (() => {
       adj[u].push([v, w]); adj[v].push([u, w]);
     }
   });
-  function anschluss(ll) {          // nächster Punkt im Wegnetz
+  // Anschlüsse eines Hauses ans Wegnetz: das nächste Wegstück und zusätzlich jedes Wegende
+  // (Sackgasse) im Umkreis von 25 m, z. B. ein Fussweg, der beim Haus endet.
+  // Die Wegberechnung wählt den kürzeren der möglichen Anschlüsse.
+  const ENDE = 25;
+  function anschluesse(ll) {
     let best = null;
     edges.forEach(e => { const r = proj(ll, nodes[e.u], nodes[e.v]); if (!best || r.d < best.d) best = {...r, e}; });
-    return best;
+    const out = best ? [best] : [];
+    edges.forEach(e => [e.u, e.v].forEach(n => {
+      if (adj[n].length !== 1) return;
+      const d = dist(ll, nodes[n]); if (d <= ENDE && (!best || nodes[n] !== best.ll)) out.push({t: 0, d, ll: nodes[n], e});
+    }));
+    return out;
   }
   function dijkstra(starts) {       // starts: [[knoten, kosten]]
     const d = new Array(nodes.length).fill(Infinity), prev = new Array(nodes.length).fill(-1), done = new Array(nodes.length).fill(false);
@@ -4003,17 +4017,27 @@ const netz = (() => {
   }
   // Weg von Haus a zu Haus b: {dist, pts, direkt}
   function weg(a, b) {
-    const ca = anschluss(a), cb = anschluss(b);
-    const luft = {dist: dist(a, b), pts: [a, b], direkt: true};
-    if (!ca || !cb) return luft;
-    if (ca.e === cb.e) { const d = ca.d + dist(ca.ll, cb.ll) + cb.d; return {dist: d, pts: [a, ca.ll, cb.ll, b], direkt: false}; }
-    const {u: au, v: av} = ca.e, {u: bu, v: bv} = cb.e;
-    const {d, prev} = dijkstra([[au, dist(ca.ll, nodes[au])], [av, dist(ca.ll, nodes[av])]]);
-    const endU = d[bu] + dist(nodes[bu], cb.ll), endV = d[bv] + dist(nodes[bv], cb.ll);
-    let n = endU <= endV ? bu : bv; const total = Math.min(endU, endV) + ca.d + cb.d;
-    if (!isFinite(total)) return luft;
-    const kette = []; while (n >= 0) { kette.unshift(nodes[n]); n = prev[n]; }
-    return {dist: total, pts: [a, ca.ll, ...kette, cb.ll, b], direkt: false};
+    const A = anschluesse(a), B = anschluesse(b);
+    let best = {dist: Infinity};
+    A.forEach(ca => {
+      const {u: au, v: av} = ca.e;
+      const {d, prev} = dijkstra([[au, ca.d + dist(ca.ll, nodes[au])], [av, ca.d + dist(ca.ll, nodes[av])]]);
+      B.forEach(cb => {
+        if (ca.e === cb.e) {            // beide am gleichen Wegstück
+          const t = ca.d + dist(ca.ll, cb.ll) + cb.d;
+          if (t < best.dist) best = {dist: t, pts: [a, ca.ll, cb.ll, b], direkt: false};
+          return;
+        }
+        const {u: bu, v: bv} = cb.e;
+        const endU = d[bu] + dist(nodes[bu], cb.ll), endV = d[bv] + dist(nodes[bv], cb.ll);
+        const t = Math.min(endU, endV) + cb.d;
+        if (!(t < best.dist)) return;
+        let n = endU <= endV ? bu : bv; const kette = [];
+        while (n >= 0) { kette.unshift(nodes[n]); n = prev[n]; }
+        best = {dist: t, pts: [a, ca.ll, ...kette, cb.ll, b], direkt: false};
+      });
+    });
+    return isFinite(best.dist) ? best : {dist: dist(a, b), pts: [a, b], direkt: true};
   }
   return {weg};
 })();
