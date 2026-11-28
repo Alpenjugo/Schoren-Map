@@ -289,7 +289,16 @@ STREETS.push({name: 'Treppe', labels: [], lines: [[
 STREETS.push({name: 'Weg', labels: [], lines: [[
   [47.425205, 9.358072], [47.425215, 9.358027], [47.425211, 9.358008], [47.425189, 9.357972], [47.425163, 9.357937], [47.425132, 9.357902],
   [47.425088, 9.357854], [47.425064, 9.357817], [47.425048, 9.35778], [47.425041, 9.357745], [47.425039, 9.357694], [47.425042, 9.357638],
-  [47.425052, 9.357588], [47.425053, 9.357526], [47.425046, 9.357451], [47.42505, 9.357411]]]});
+  [47.425052, 9.357588], [47.425053, 9.357526], [47.425046, 9.357451], [47.42505, 9.357411]],
+  // Fortsetzung bei Tambourenstrasse 30 hinunter zur Tambourenstrasse bei der Paul-Brandt-Strasse
+  [[47.42505, 9.357411], [47.42506, 9.357399], [47.425088, 9.357388], [47.425114, 9.357391], [47.425137, 9.357402], [47.425153, 9.357405],
+  [47.425175, 9.357412], [47.425214, 9.357432], [47.425245, 9.357451], [47.425251, 9.357447], [47.42525, 9.357433], [47.425226, 9.357404],
+  [47.425187, 9.35736], [47.425167, 9.357338], [47.425172, 9.357329], [47.425187, 9.35733], [47.425247, 9.357347], [47.425266, 9.35735],
+  [47.425279, 9.357316]]]});
+// Zusätzliche Hauszugänge: Punkte im Wegnetz, über die ein Haus ebenfalls erreichbar ist (Adress-ID → Punkte)
+const ZUGANG = {
+  102468636: [[47.42505, 9.357411]]   // Tambourenstrasse 30: Fusswege Richtung Sonnenbergstrasse und Paul-Brandt-Strasse
+};
 const BEARING = 225;
 const GEHTEMPO = 70;   // Meter pro Minute, gemütlich mit Sack
 
@@ -509,7 +518,7 @@ const netz = (() => {
   // (Sackgasse) im Umkreis von 25 m, z. B. ein Fussweg, der beim Haus endet.
   // Die Wegberechnung wählt den kürzeren der möglichen Anschlüsse.
   const ENDE = 25;
-  function anschluesse(ll) {
+  function anschluesse(ll, extra) {
     let best = null;
     edges.forEach(e => { const r = proj(ll, nodes[e.u], nodes[e.v]); if (!best || r.d < best.d) best = {...r, e}; });
     const out = best ? [best] : [];
@@ -517,6 +526,10 @@ const netz = (() => {
       if (adj[n].length !== 1) return;
       const d = dist(ll, nodes[n]); if (d <= ENDE && (!best || nodes[n] !== best.ll)) out.push({t: 0, d, ll: nodes[n], e});
     }));
+    (extra || []).forEach(p => {     // fest eingetragene Zugänge
+      const n = nodeIdx.get(p[0].toFixed(7) + ',' + p[1].toFixed(7)), e = n !== undefined && edges.find(x => x.u === n || x.v === n);
+      if (e) out.push({t: 0, d: dist(ll, nodes[n]), ll: nodes[n], e});
+    });
     return out;
   }
   function dijkstra(starts) {       // starts: [[knoten, kosten]]
@@ -530,8 +543,8 @@ const netz = (() => {
     return {d, prev};
   }
   // Weg von Haus a zu Haus b: {dist, pts, direkt}
-  function weg(a, b) {
-    const A = anschluesse(a), B = anschluesse(b);
+  function weg(a, b, za, zb) {
+    const A = anschluesse(a, za), B = anschluesse(b, zb);
     let best = {dist: Infinity};
     A.forEach(ca => {
       const {u: au, v: av} = ca.e;
@@ -692,7 +705,7 @@ function berechneWege() {
   legs = [];
   for (let i = 1; i < route.length; i++) {
     const a = ortVon(route[i - 1].egaid), b = ortVon(route[i].egaid);
-    legs.push(a && b ? netz.weg(a, b) : {dist: 0, pts: [], direkt: true});
+    legs.push(a && b ? netz.weg(a, b, ZUGANG[route[i - 1].egaid], ZUGANG[route[i].egaid]) : {dist: 0, pts: [], direkt: true});
   }
 }
 function renderMap() {
