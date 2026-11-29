@@ -3775,15 +3775,16 @@ STREETS.push({name: 'Treppe', labels: [], lines: [[
 STREETS.push({name: 'Weg', labels: [], lines: [[
   [47.425205, 9.358072], [47.425215, 9.358027], [47.425211, 9.358008], [47.425189, 9.357972], [47.425163, 9.357937], [47.425132, 9.357902],
   [47.425088, 9.357854], [47.425064, 9.357817], [47.425048, 9.35778], [47.425041, 9.357745], [47.425039, 9.357694], [47.425042, 9.357638],
-  [47.425052, 9.357588], [47.425053, 9.357526], [47.425046, 9.357451], [47.42505, 9.357411]],
-  // Fortsetzung bei Tambourenstrasse 30 hinunter zur Tambourenstrasse bei der Paul-Brandt-Strasse
-  [[47.42505, 9.357411], [47.42506, 9.357399], [47.425088, 9.357388], [47.425114, 9.357391], [47.425137, 9.357402], [47.425153, 9.357405],
+  [47.425052, 9.357588], [47.425053, 9.357526], [47.425046, 9.357451], [47.42505, 9.357411]]]});
+// Fortsetzung bei Tambourenstrasse 30 hinunter zur Tambourenstrasse bei der Paul-Brandt-Strasse.
+// In swissTLM3D als Weg erfasst, hat aber Stufen: deshalb als Treppe geführt (nicht für die Route).
+STREETS.push({name: 'Treppe', labels: [], lines: [[[47.42505, 9.357411], [47.42506, 9.357399], [47.425088, 9.357388], [47.425114, 9.357391], [47.425137, 9.357402], [47.425153, 9.357405],
   [47.425175, 9.357412], [47.425214, 9.357432], [47.425245, 9.357451], [47.425251, 9.357447], [47.42525, 9.357433], [47.425226, 9.357404],
   [47.425187, 9.35736], [47.425167, 9.357338], [47.425172, 9.357329], [47.425187, 9.35733], [47.425247, 9.357347], [47.425266, 9.35735],
   [47.425279, 9.357316]]]});
 // Zusätzliche Hauszugänge: Punkte im Wegnetz, über die ein Haus ebenfalls erreichbar ist (Adress-ID → Punkte)
 const ZUGANG = {
-  102468636: [[47.42505, 9.357411]]   // Tambourenstrasse 30: Fusswege Richtung Sonnenbergstrasse und Paul-Brandt-Strasse
+  102468636: [[47.42505, 9.357411]]   // Tambourenstrasse 30: Fussweg Richtung Sonnenbergstrasse
 };
 const BEARING = 225;
 const GEHTEMPO = 70;   // Meter pro Minute, gemütlich mit Sack
