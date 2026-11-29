@@ -499,7 +499,7 @@ const netz = (() => {
   // Treppen werden für die Route nicht benutzt (bleiben auf der Karte sichtbar).
   // Dazu Wege mit Stufen, die nicht «…treppe» heissen.
   const MIT_STUFEN = new Set(['Messmerweg']);
-  STREETS.filter(s => !/treppe$/i.test(s.name) && !MIT_STUFEN.has(s.name)).forEach(s => s.lines.forEach(l => { for (let i = 1; i < l.length; i++) segs.push({a: l[i - 1], b: l[i], cuts: [{t: 0, ll: l[i - 1]}, {t: 1, ll: l[i]}]}); }));
+  STREETS.filter(s => !/treppe$/i.test(s.name) && !MIT_STUFEN.has(s.name)).forEach(s => s.lines.forEach(l => { for (let i = 1; i < l.length; i++) segs.push({name: s.name, a: l[i - 1], b: l[i], cuts: [{t: 0, ll: l[i - 1]}, {t: 1, ll: l[i]}]}); }));
   const SNAP = 3;                  // Meter: Strassenenden, die so nah an einer anderen Strasse enden, sind verbunden
   segs.forEach((s, i) => segs.forEach((o, j) => {
     if (i === j) return;
@@ -520,18 +520,24 @@ const netz = (() => {
     s.cuts.sort((x, y) => x.t - y.t);
     for (let i = 1; i < s.cuts.length; i++) {
       const u = node(s.cuts[i - 1].ll), v = node(s.cuts[i].ll); if (u === v) continue;
-      const w = dist(nodes[u], nodes[v]); edges.push({u, v, w});
+      const w = dist(nodes[u], nodes[v]); edges.push({u, v, w, name: s.name});
       adj[u].push([v, w]); adj[v].push([u, w]);
     }
   });
-  // Anschlüsse eines Hauses ans Wegnetz: das nächste Wegstück und zusätzlich jedes Wegende
-  // (Sackgasse) im Umkreis von 25 m, z. B. ein Fussweg, der beim Haus endet.
+  // Anschlüsse eines Hauses ans Wegnetz: das nächste Wegstück, das nächste Stück der eigenen
+  // Adress-Strasse (ein Haus an der Schäflerstrasse ist von der Schäflerstrasse aus erreichbar)
+  // und jedes Wegende (Sackgasse) im Umkreis von 25 m, z. B. ein Fussweg, der beim Haus endet.
   // Die Wegberechnung wählt den kürzeren der möglichen Anschlüsse.
   const ENDE = 25;
-  function anschluesse(ll, extra) {
-    let best = null;
-    edges.forEach(e => { const r = proj(ll, nodes[e.u], nodes[e.v]); if (!best || r.d < best.d) best = {...r, e}; });
+  function anschluesse(ll, extra, strasse) {
+    let best = null, eigen = null;
+    edges.forEach(e => {
+      const r = proj(ll, nodes[e.u], nodes[e.v]);
+      if (!best || r.d < best.d) best = {...r, e};
+      if (e.name === strasse && (!eigen || r.d < eigen.d)) eigen = {...r, e};
+    });
     const out = best ? [best] : [];
+    if (eigen && eigen.e !== best.e) out.push(eigen);
     edges.forEach(e => [e.u, e.v].forEach(n => {
       if (adj[n].length !== 1) return;
       const d = dist(ll, nodes[n]); if (d <= ENDE && (!best || nodes[n] !== best.ll)) out.push({t: 0, d, ll: nodes[n], e});
@@ -553,8 +559,9 @@ const netz = (() => {
     return {d, prev};
   }
   // Weg von Haus a zu Haus b: {dist, pts, direkt}
-  function weg(a, b, za, zb) {
-    const A = anschluesse(a, za), B = anschluesse(b, zb);
+  // a, b: Kartenpunkte; oa, ob: {zugang, strasse}
+  function weg(a, b, oa = {}, ob = {}) {
+    const A = anschluesse(a, oa.zugang, oa.strasse), B = anschluesse(b, ob.zugang, ob.strasse);
     let best = {dist: Infinity};
     A.forEach(ca => {
       const {u: au, v: av} = ca.e;
@@ -711,11 +718,12 @@ const meter = d => d < 950 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFi
 /* ---------- Darstellung ---------- */
 const routeLayer = L.layerGroup().addTo(map);
 const stopLayer = L.layerGroup().addTo(map);
+const optVon = id => ({zugang: ZUGANG[id], strasse: (byId.get(id) || {}).str});
 function berechneWege() {
   legs = [];
   for (let i = 1; i < route.length; i++) {
     const a = ortVon(route[i - 1].egaid), b = ortVon(route[i].egaid);
-    legs.push(a && b ? netz.weg(a, b, ZUGANG[route[i - 1].egaid], ZUGANG[route[i].egaid]) : {dist: 0, pts: [], direkt: true});
+    legs.push(a && b ? netz.weg(a, b, optVon(route[i - 1].egaid), optVon(route[i].egaid)) : {dist: 0, pts: [], direkt: true});
   }
 }
 function renderMap() {
