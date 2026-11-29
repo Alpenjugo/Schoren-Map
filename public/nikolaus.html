@@ -918,7 +918,7 @@ ol.route li.leg.warn{color:var(--red-dark);font-weight:650}
     <div class="status" id="status" role="status"></div>
   </div>
   <footer class="src">
-    <p>Karte: © swisstopo (Adressen, Strassen 2026; Gebäude 2022). Weg entlang der Strassen, Gehzeit geschätzt.</p>
+    <p>Karte: © swisstopo (Adressen, Strassen 2026; Gebäude 2022). Weg entlang der Strassen und Fusswege ohne Treppen, Gehzeit geschätzt.</p>
     <button class="linkbtn" id="btn-login">Anmelden</button>
   </footer>
 </aside>
@@ -3981,7 +3981,8 @@ const netz = (() => {
     return {t, d: dist(p, ll), ll};
   };
   const segs = [];
-  STREETS.forEach(s => s.lines.forEach(l => { for (let i = 1; i < l.length; i++) segs.push({a: l[i - 1], b: l[i], cuts: [{t: 0, ll: l[i - 1]}, {t: 1, ll: l[i]}]}); }));
+  // Treppen werden für die Route nicht benutzt (bleiben auf der Karte sichtbar)
+  STREETS.filter(s => !/treppe$/i.test(s.name)).forEach(s => s.lines.forEach(l => { for (let i = 1; i < l.length; i++) segs.push({a: l[i - 1], b: l[i], cuts: [{t: 0, ll: l[i - 1]}, {t: 1, ll: l[i]}]}); }));
   const SNAP = 3;                  // Meter: Strassenenden, die so nah an einer anderen Strasse enden, sind verbunden
   segs.forEach((s, i) => segs.forEach((o, j) => {
     if (i === j) return;
