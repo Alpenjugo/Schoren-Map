@@ -90,14 +90,14 @@ Alle Felder sind freiwillig. Besucher sehen nur, was ausgefüllt ist, z. B. «am
 
 Unter `/nikolaus` (z. B. `https://schoren.kovacevic.sg/nikolaus`) liegt eine zweite Karte für die Route des Nikolaus. Sie nutzt dieselbe Datenbank und dieselben Konten wie der Wichtelweg.
 
-- **Nur für angemeldete Konten:** Besucher sehen eine leere Karte mit Anmeldeknopf. Wer schon beim Wichtelweg angemeldet ist, ist es hier auch.
+- **Öffentlich lesbar:** Besucher sehen Stopps, Reihenfolge, Zeiten und Route, aber keine Notizen. Bearbeiten können nur angemeldete Konten. Wer schon beim Wichtelweg angemeldet ist, ist es hier auch (gleiche Adresse vorausgesetzt).
 - **Stopp hinzufügen:** Haus antippen → **Zur Route**. Der Stopp kommt ans Ende der Route.
 - **Reihenfolge:** im Popup unter **Stopp Nr.** oder in der Liste mit ▲ / ▼.
 - **Zeit und Notiz:** im Popup, Zeit als HH.MM (z. B. `17.30`).
 - **Weg:** Die Karte zeichnet den kürzesten Fussweg entlang Strassen und Fusswegen (ohne Treppen) und schätzt Distanz und Gehzeit. Die Liste warnt, wenn zwischen zwei Stopps weniger Zeit eingeplant ist als der Weg dauert. Eine gepunktete Linie bedeutet: kein Weg im Netz gefunden, Luftlinie.
 - **Liste für Excel** lädt die Route als CSV herunter.
 
-**Einmalig nötig:** In Supabase unter **SQL Editor → New query** den Inhalt von `supabase/nikolaus.sql` einfügen und **Run** klicken.
+**Einmalig nötig:** In Supabase unter **SQL Editor → New query** den Inhalt von `supabase/nikolaus.sql` einfügen und **Run** klicken. Für die öffentliche Anzeige danach zusätzlich `supabase/nikolaus-oeffentlich.sql` ausführen. Ohne dieses zweite Skript sehen Besucher nur den Anmeldeknopf.
 
 ## Schritt 4: In die Jimdo-Seite einbetten
 

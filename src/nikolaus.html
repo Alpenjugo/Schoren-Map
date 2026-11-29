@@ -203,6 +203,7 @@ ol.route li.leg.warn{color:var(--red-dark);font-weight:650}
 .gate p{margin:0 0 10px}
 .entry button.go{overflow-wrap:anywhere}
 .pp-edit select{width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 6px;font-size:14px;font-weight:700;color:var(--ink);background:#fff}
+.pp-stop{margin-top:4px;font-weight:750;color:var(--red-dark)}
 .add{border:0;border-radius:999px;padding:6px 12px;font-weight:700;font-size:13px;cursor:pointer;background:var(--red);color:#fff;white-space:nowrap}
 .add.on{background:var(--panel);color:var(--red);box-shadow:inset 0 0 0 1.5px var(--red)}
 .add:disabled{opacity:.5;cursor:wait}
@@ -329,11 +330,14 @@ const db = {
     if (withUser && this.session) h.Authorization = 'Bearer ' + this.session.access_token;
     return h;
   },
+  // Angemeldete lesen alles, Besucher nur Nummer und Zeit (die Notiz ist für Besucher gesperrt)
   async list() {
-    if (DEMO) return store.get(DEMO_KEY) || [];
+    if (DEMO) { const l = store.get(DEMO_KEY) || []; return this.session ? l : l.map(({notiz, ...x}) => x); }
     await this.fresh();
-    const r = await fetch(`${API}/rest/v1/nikolaus_stopps?select=egaid,reihenfolge,zeit,notiz&order=reihenfolge`, {headers: this.headers(true), cache: 'no-store'});
-    if (r.status === 401) { this.logout(); throw new Error('Anmeldung abgelaufen. Melde dich neu an.'); }
+    const cols = this.session ? 'egaid,reihenfolge,zeit,notiz' : 'egaid,reihenfolge,zeit';
+    const r = await fetch(`${API}/rest/v1/nikolaus_stopps?select=${cols}&order=reihenfolge`, {headers: this.headers(true), cache: 'no-store'});
+    if (r.status === 401 && this.session) { this.logout(); throw new Error('Anmeldung abgelaufen. Melde dich neu an.'); }
+    if ((r.status === 401 || r.status === 403) && !this.session) { const e = new Error('Route nicht öffentlich'); e.privat = true; throw e; }
     if (r.status === 404 || (r.status === 400 && /nikolaus_stopps/.test(await r.clone().text()))) { const e = new Error('In Supabase fehlt noch die Tabelle für die Nikolaus-Route (supabase/nikolaus.sql ausführen).'); e.setup = true; throw e; }
     if (!r.ok) throw new Error('Laden fehlgeschlagen (' + r.status + ')');
     return r.json();
@@ -628,18 +632,24 @@ function ortVon(id) {
 const popup = L.popup({minWidth: 230, maxWidth: 300, autoPanPaddingTopLeft: [20, 80]});
 let popupAdrs = null;
 function openBuilding(o, ll) {
-  if (!isAdmin()) return;
+  if (!isAdmin() && !loaded) return;
   if (!o.adr.length) { openAddrs([], ll, 'Gebäude ohne Adresse'); return; }
   openAddrs(o.adr, o.b.lp || ll);
 }
 function openAddrs(list, ll, emptyText) {
-  if (!isAdmin()) return;
+  if (!isAdmin() && !loaded) return;
   popupAdrs = {list: [...list].sort((x, y) => coll.compare(label(x), label(y))), emptyText};
   popup.setLatLng(ll).setContent(popupHtml()).openOn(map);
 }
 function popupHtml() {
   const {list, emptyText} = popupAdrs;
   if (!list.length) return `<div class="pp-hint">${esc(emptyText || '')}</div>`;
+  if (!isAdmin()) return list.map(a => {     // Besucher: nur anzeigen
+    const p = posOf(a.id), r = route[p];
+    return `<div class="pp"><div class="pp-title">${esc(label(a))}</div>`
+      + (p >= 0 ? `<div class="pp-stop">Stopp ${p + 1}${r.zeit ? ` · ca. ${esc(zeitKurz(r.zeit))} Uhr` : ''}</div>` : '<div class="pp-hint">Kein Stopp auf der Route</div>')
+      + `</div>`;
+  }).join('');
   return list.map(a => {
     const p = posOf(a.id), on = p >= 0, r = route[p];
     const out = a.zone === 'rand' ? '<div class="pp-out">knapp ausserhalb des Quartiers</div>' : '';
@@ -729,14 +739,14 @@ function berechneWege() {
 function renderMap() {
   const admin = isAdmin();
   blds.forEach(o => {
-    const on = admin && o.adr.some(a => isOn(a.id));
-    o.poly.setStyle({fillColor: admin ? fillOf(o) : (o.adr.length ? '#e0d3c2' : '#e9e0d4'), color: on ? '#b4532a' : '#bfa98f', weight: on ? 1.5 : 1});
+    const on = loaded && o.adr.some(a => isOn(a.id));
+    o.poly.setStyle({fillColor: loaded ? fillOf(o) : (o.adr.length ? '#e0d3c2' : '#e9e0d4'), color: on ? '#b4532a' : '#bfa98f', weight: on ? 1.5 : 1});
   });
   dotLayer.clearLayers();
   if (admin) dots.forEach((m, id) => { m.setStyle(isOn(id) ? {radius: 7, fillColor: '#f3d9c8', color: '#b4532a', weight: 2} : {radius: 6, fillColor: '#9c8670', color: '#fffdf9', weight: 2}); dotLayer.addLayer(m); });
 
   routeLayer.clearLayers(); stopLayer.clearLayers();
-  if (!admin) return;
+  if (!loaded) return;
   legs.forEach(l => {
     if (l.pts.length < 2) return;
     L.polyline(l.pts, {pane: 'route', color: '#fffdf9', weight: 9, opacity: .9, lineCap: 'round', lineJoin: 'round', interactive: false}).addTo(routeLayer);
@@ -761,14 +771,17 @@ function updateZoomClasses() {
 }
 
 function renderList() {
-  const admin = isAdmin(), n = route.length;
-  document.getElementById('gate').hidden = admin;
-  document.getElementById('route-box').hidden = !admin;
-  document.getElementById('search-box').hidden = !admin;
-  document.getElementById('count').textContent = admin && loaded ? String(n) : '';
-  document.getElementById('pill-sub').textContent = admin ? (n ? `${n} Stopp${n === 1 ? '' : 's'}` : 'Bearbeiten') : 'Anmelden';
+  const admin = isAdmin(), n = route.length, stopps = `${n} Stopp${n === 1 ? '' : 's'}`;
+  document.getElementById('gate').hidden = admin || loaded;
+  document.getElementById('route-box').hidden = !loaded;
+  document.getElementById('search-box').hidden = !loaded;
+  document.getElementById('admin-tools').hidden = !loaded;
+  document.getElementById('btn-csv').hidden = !admin;
+  document.getElementById('count').textContent = loaded ? String(n) : '';
+  document.getElementById('pill-sub').textContent = admin ? (n ? stopps : 'Bearbeiten') : (loaded ? (n ? stopps : 'Noch keine Stopps') : 'Anmelden');
   document.getElementById('pill').classList.toggle('edit', admin);
-  document.getElementById('summary').textContent = admin ? '' : 'Plane die Stopps, die Reihenfolge und die Zeiten für den Nikolaus.';
+  document.getElementById('summary').textContent = admin ? '' : (loaded ? 'So ist der Nikolaus unterwegs. Die Zeiten sind ungefähr.' : 'Plane die Stopps, die Reihenfolge und die Zeiten für den Nikolaus.');
+  document.getElementById('list-empty').textContent = admin ? 'Noch keine Stopps. Tippe auf ein Haus in der Karte.' : 'Die Route ist noch nicht geplant.';
   const stats = document.getElementById('stats'); stats.innerHTML = '';
   if (admin && n > 1) {
     const total = legs.reduce((s, l) => s + l.dist, 0);
@@ -778,9 +791,9 @@ function renderList() {
   }
   document.getElementById('list-empty').hidden = n > 0;
   const ol = document.getElementById('route'); ol.innerHTML = '';
-  if (!admin) return;
+  if (!loaded) return;
   route.forEach((r, i) => {
-    if (i > 0) {
+    if (i > 0 && admin) {
       const l = legs[i - 1] || {dist: 0}, li = document.createElement('li'); li.className = 'leg';
       let t = `${meter(l.dist)}, ca. ${gehMin(l.dist)} Min.`;
       const vor = minuten(route[i - 1].zeit), nach = minuten(r.zeit);
@@ -807,7 +820,7 @@ function renderList() {
     });
     const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'Entfernen'; x.setAttribute('aria-label', `${name} entfernen`);
     x.onclick = () => removeStop(r.egaid); ord.append(x);
-    li.append(num, ent, ord); ol.append(li);
+    li.append(num, ent); if (admin) li.append(ord); ol.append(li);
   });
 }
 function renderAll() { berechneWege(); renderMap(); renderList(); }
@@ -845,7 +858,7 @@ search.addEventListener('input', () => {
     .sort((x, y) => (isOn(y.id) - isOn(x.id)) || coll.compare(label(x), label(y))).slice(0, 8)
     .forEach(a => {
       const li = document.createElement('li'), b = document.createElement('button'), p = posOf(a.id);
-      b.innerHTML = `<span>${esc(label(a))}</span>${p >= 0 ? `<span class="tag">Stopp ${p + 1}</span>` : ''}`;
+      b.innerHTML = `<span>${esc(label(a))}</span>${p >= 0 ? `<span class="tag">Stopp ${p + 1}${route[p].zeit ? ' · ' + esc(zeitKurz(route[p].zeit)) : ''}</span>` : ''}`;
       b.onclick = () => { focusAddr(a.id); search.value = ''; hits.innerHTML = ''; };
       li.append(b); hits.append(li);
     });
@@ -890,11 +903,10 @@ document.getElementById('login-form').addEventListener('submit', async e => {
   } catch (ex) { err.textContent = ex.message; err.hidden = false; }
   go.disabled = false;
 });
-document.getElementById('btn-logout').onclick = () => { db.logout(); route = []; loaded = false; renderAdmin(); renderAll(); map.closePopup(); toast('Abgemeldet.'); };
+document.getElementById('btn-logout').onclick = () => { db.logout(); route = []; loaded = false; renderAdmin(); map.closePopup(); loadRoute(true); toast('Abgemeldet.'); };
 function renderAdmin() {
   const on = isAdmin();
   document.getElementById('adminbar').hidden = !on;
-  document.getElementById('admin-tools').hidden = !on;
   document.getElementById('btn-login').hidden = on;
   document.getElementById('who').textContent = on ? (db.session.email || '') + (DEMO ? ' (Demo)' : '') : '';
 }
@@ -931,7 +943,6 @@ function fitQuartier() {
 /* Start */
 async function loadRoute(quiet) {
   const st = document.getElementById('status');
-  if (!isAdmin()) { route = []; renderAll(); return; }
   try {
     const rows = await db.list();
     route = rows.map(r => ({egaid: Number(r.egaid), reihenfolge: r.reihenfolge, zeit: r.zeit || null, notiz: r.notiz || '', saved: r.reihenfolge}))
@@ -939,6 +950,8 @@ async function loadRoute(quiet) {
     loaded = true; st.className = 'status';
     st.textContent = DEMO ? 'Demo-Modus: Keine Datenbank verbunden. Änderungen bleiben in diesem Browser.' : '';
   } catch (e) {
+    route = []; loaded = false;
+    if (e.privat) { renderAll(); return; }   // Besucher, Route nicht freigegeben: Anmeldehinweis zeigen
     if (!quiet) { st.textContent = e.setup ? e.message : 'Route konnte nicht geladen werden. ' + e.message; st.className = 'status err'; }
     if (!isAdmin()) renderAdmin();
   }
