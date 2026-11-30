@@ -96,6 +96,7 @@ Unter `/nikolaus` (z. B. `https://schoren.kovacevic.sg/nikolaus`) liegt eine zwe
 - **Zeit und Notiz:** im Popup, Zeit als HH.MM (z. B. `17.30`).
 - **Weg:** Die Karte zeichnet den kürzesten Fussweg entlang Strassen und Fusswegen (ohne Treppen) und schätzt Distanz und Gehzeit. Die Liste warnt, wenn zwischen zwei Stopps weniger Zeit eingeplant ist als der Weg dauert. Eine gepunktete Linie bedeutet: kein Weg im Netz gefunden, Luftlinie.
 - **Liste für Excel** lädt die Route als CSV herunter.
+- **Live unterwegs:** Angemeldet tippt der Nikolaus nach jedem Besuch auf **Erledigt** (in der Liste oder im Popup). Alle sehen dann, welche Stopps besucht sind, welcher als Nächstes kommt und um wie viel er früher oder später dran ist; die Zeiten der folgenden Stopps verschieben sich entsprechend. Die Seite lädt alle 30 Sekunden nach, solange sie offen ist. Nach dem Anlass oder einem Probelauf setzt **Erledigt-Häkchen zurücksetzen** alles zurück. Einmalig nötig: `supabase/nikolaus-live.sql` in Supabase ausführen.
 
 **Einmalig nötig:** In Supabase unter **SQL Editor → New query** den Inhalt von `supabase/nikolaus.sql` einfügen und **Run** klicken. Für die öffentliche Anzeige danach zusätzlich `supabase/nikolaus-oeffentlich.sql` ausführen. Ohne dieses zweite Skript sehen Besucher nur den Anmeldeknopf.
 

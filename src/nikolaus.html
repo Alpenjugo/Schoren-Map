@@ -204,6 +204,22 @@ ol.route li.leg.warn{color:var(--red-dark);font-weight:650}
 .entry button.go{overflow-wrap:anywhere}
 .pp-edit select{width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 6px;font-size:14px;font-weight:700;color:var(--ink);background:#fff}
 .pp-stop{margin-top:4px;font-weight:750;color:var(--red-dark)}
+/* Live: erledigte Stopps */
+.stop-m.done .n{background:#a8957f}
+.stop-m.done .t{color:#6f604f}
+.stop-m.next .n{animation:puls 1.6s ease-out infinite}
+@keyframes puls{0%{box-shadow:0 0 0 0 rgba(180,83,42,.55)}100%{box-shadow:0 0 0 14px rgba(180,83,42,0)}}
+@media (prefers-reduced-motion:reduce){.stop-m.next .n,.live .dot{animation:none}.stop-m.next .n{outline:3px solid var(--red-soft)}}
+ol.route li.stop.done .num{background:#a8957f}
+ol.route li.stop.done .go{color:var(--muted)}
+ol.route li.stop.next .num{box-shadow:0 0 0 4px var(--red-soft)}
+.entry .spaet{color:var(--red-dark);font-size:12.5px;font-weight:650}
+.done-btn{margin-top:5px;border:0;border-radius:999px;padding:5px 12px;font-weight:700;font-size:13px;cursor:pointer;background:var(--red);color:#fff}
+.done-btn.on{background:none;color:var(--muted);padding:3px 0;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.done-btn:disabled{opacity:.5;cursor:wait}
+.live{margin-top:12px;background:var(--red-soft);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.45}
+.live b{color:var(--red-dark)}
+.live .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:7px;vertical-align:1px;animation:puls 1.6s ease-out infinite}
 .add{border:0;border-radius:999px;padding:6px 12px;font-weight:700;font-size:13px;cursor:pointer;background:var(--red);color:#fff;white-space:nowrap}
 .add.on{background:var(--panel);color:var(--red);box-shadow:inset 0 0 0 1.5px var(--red)}
 .add:disabled{opacity:.5;cursor:wait}
@@ -224,6 +240,7 @@ ol.route li.leg.warn{color:var(--red-dark);font-weight:650}
       <h1>Nikolaus-Route</h1>
       <p id="summary"></p>
       <div class="stats" id="stats"></div>
+      <div class="live" id="live" role="status" aria-live="polite" hidden></div>
     </header>
 
     <div class="gate" id="gate" hidden>
@@ -254,6 +271,7 @@ ol.route li.leg.warn{color:var(--red-dark);font-weight:650}
     <div id="admin-tools" hidden>
       <button class="btn" id="btn-fit">Ganze Route zeigen</button>
       <button class="btn" id="btn-csv">Liste für Excel</button>
+      <button class="btn" id="btn-reset" hidden>Erledigt-Häkchen zurücksetzen</button>
     </div>
     <div class="status" id="status" role="status"></div>
   </div>
@@ -335,7 +353,11 @@ const db = {
     if (DEMO) { const l = store.get(DEMO_KEY) || []; return this.session ? l : l.map(({notiz, ...x}) => x); }
     await this.fresh();
     const cols = this.session ? 'egaid,reihenfolge,zeit,notiz' : 'egaid,reihenfolge,zeit';
-    const r = await fetch(`${API}/rest/v1/nikolaus_stopps?select=${cols}&order=reihenfolge`, {headers: this.headers(true), cache: 'no-store'});
+    const get = c => fetch(`${API}/rest/v1/nikolaus_stopps?select=${c}&order=reihenfolge`, {headers: this.headers(true), cache: 'no-store'});
+    let r = await get(cols + ',erledigt_am');
+    // Spalte erledigt_am fehlt noch (supabase/nikolaus-live.sql nicht ausgeführt): ohne Live-Funktion weiter
+    this.ohneLive = r.status === 400 && /erledigt_am/.test(await r.clone().text());
+    if (this.ohneLive) r = await get(cols);
     if (r.status === 401 && this.session) { this.logout(); throw new Error('Anmeldung abgelaufen. Melde dich neu an.'); }
     if ((r.status === 401 || r.status === 403) && !this.session) { const e = new Error('Route nicht öffentlich'); e.privat = true; throw e; }
     if (r.status === 404 || (r.status === 400 && /nikolaus_stopps/.test(await r.clone().text()))) { const e = new Error('In Supabase fehlt noch die Tabelle für die Nikolaus-Route (supabase/nikolaus.sql ausführen).'); e.setup = true; throw e; }
@@ -383,6 +405,10 @@ const db = {
   async update(egaid, fields) {
     if (DEMO) { store.set(DEMO_KEY, (store.get(DEMO_KEY) || []).map(x => x.egaid === egaid ? {...x, ...fields} : x)); return; }
     await this.write('PATCH', `nikolaus_stopps?egaid=eq.${encodeURIComponent(egaid)}`, fields);
+  },
+  async resetDone() {
+    if (DEMO) { store.set(DEMO_KEY, (store.get(DEMO_KEY) || []).map(x => ({...x, erledigt_am: null}))); return; }
+    await this.write('PATCH', 'nikolaus_stopps?erledigt_am=not.is.null', {erledigt_am: null});
   },
   async remove(egaid) {
     if (DEMO) { store.set(DEMO_KEY, (store.get(DEMO_KEY) || []).filter(x => x.egaid !== egaid)); return; }
@@ -628,6 +654,48 @@ function ortVon(id) {
   return o && o.b.lp ? o.b.lp : [a.lat, a.lng];
 }
 
+/* ---------- Live: erledigte Stopps und Prognose ---------- */
+const zh = new Intl.DateTimeFormat('de-CH', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Zurich'});
+const uhr = iso => zh.format(new Date(iso)).replace(':', '.');
+const uhrMin = iso => { const [h, m] = zh.format(new Date(iso)).split(':').map(Number); return h * 60 + m; };
+const alsZeit = m => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}.${String(m % 60).padStart(2, '0')}`; };
+// Stand: letzter erledigter Stopp, nächster offener Stopp, Verspätung in Minuten (positiv = später)
+function liveStand() {
+  let last = -1; route.forEach((r, i) => { if (r.erledigt) last = i; });
+  if (last < 0) return null;
+  const r = route[last], next = route.findIndex((x, i) => i > last && !x.erledigt);
+  const delta = r.zeit ? uhrMin(r.erledigt) - minuten(r.zeit) : 0;
+  return {last, next, delta};
+}
+// Voraussichtliche Zeit eines offenen Stopps: geplante Zeit plus aktuelle Verspätung (ab 2 Min.)
+function prognose(i, stand) {
+  const r = route[i]; if (!r || !r.zeit || r.erledigt) return null;
+  const d = stand && i > stand.last && Math.abs(stand.delta) >= 2 ? stand.delta : 0;
+  return {zeit: alsZeit(minuten(r.zeit) + d), delta: d};
+}
+const verschiebung = d => d > 0 ? `${d} Min. später als geplant` : `${-d} Min. früher als geplant`;
+function renderLive(stand) {
+  const box = document.getElementById('live');
+  if (!loaded || !stand) { box.hidden = true; return; }
+  box.hidden = false;
+  if (stand.next < 0) { box.innerHTML = `<b>Der Nikolaus hat alle Stopps besucht.</b> Letzter Stopp um ${esc(uhr(route[stand.last].erledigt))} Uhr.`; return; }
+  const n = route[stand.next], a = byId.get(n.egaid), pg = prognose(stand.next, stand);
+  box.innerHTML = `<span class="dot" aria-hidden="true"></span><b>Der Nikolaus ist unterwegs.</b> `
+    + `Zuletzt bei Stopp ${stand.last + 1} um ${esc(uhr(route[stand.last].erledigt))} Uhr. `
+    + `Als Nächstes: Stopp ${stand.next + 1}${a ? ', ' + esc(label(a)) : ''}`
+    + (pg ? `, ca. ${esc(pg.zeit)} Uhr${pg.delta ? ` (${verschiebung(pg.delta)})` : ''}` : '') + '.';
+}
+const toggleDone = id => guarded(async () => {
+  if (db.ohneLive) throw new Error('Dafür fehlt noch ein Schritt in Supabase: supabase/nikolaus-live.sql ausführen.');
+  const r = route[posOf(id)]; if (!r) return;
+  const v = r.erledigt ? null : new Date().toISOString();
+  await db.update(id, {erledigt_am: v}); r.erledigt = v;
+});
+document.getElementById('btn-reset').onclick = () => {
+  if (!confirm('Alle Erledigt-Häkchen entfernen? Die Route selbst bleibt erhalten.')) return;
+  guarded(async () => { await db.resetDone(); route.forEach(r => { r.erledigt = null; }); });
+};
+
 /* Popups */
 const popup = L.popup({minWidth: 230, maxWidth: 300, autoPanPaddingTopLeft: [20, 80]});
 let popupAdrs = null;
@@ -647,7 +715,8 @@ function popupHtml() {
   if (!isAdmin()) return list.map(a => {     // Besucher: nur anzeigen
     const p = posOf(a.id), r = route[p];
     return `<div class="pp"><div class="pp-title">${esc(label(a))}</div>`
-      + (p >= 0 ? `<div class="pp-stop">Stopp ${p + 1}${r.zeit ? ` · ca. ${esc(zeitKurz(r.zeit))} Uhr` : ''}</div>` : '<div class="pp-hint">Kein Stopp auf der Route</div>')
+      + (p >= 0 ? `<div class="pp-stop">Stopp ${p + 1}${r.erledigt ? ` · besucht um ${esc(uhr(r.erledigt))} Uhr`
+          : (() => { const pg = prognose(p, liveStand()); return pg ? ` · ca. ${esc(pg.zeit)} Uhr` : ''; })()}</div>` : '<div class="pp-hint">Kein Stopp auf der Route</div>')
       + `</div>`;
   }).join('');
   return list.map(a => {
@@ -655,7 +724,7 @@ function popupHtml() {
     const out = a.zone === 'rand' ? '<div class="pp-out">knapp ausserhalb des Quartiers</div>' : '';
     return `<div class="pp"><div class="pp-row"><div><div class="pp-title">${esc(label(a))}</div>${out}</div>`
       + `<button class="add${on ? ' on' : ''}" data-toggle="${a.id}">${on ? 'Entfernen' : 'Zur Route'}</button></div>`
-      + (on ? `<div class="pp-edit"><div class="pp-grid">`
+      + (on ? `<div class="pp-edit"><button class="done-btn${r.erledigt ? ' on' : ''}" data-done="${a.id}">${r.erledigt ? `Erledigt um ${esc(uhr(r.erledigt))} – rückgängig` : 'Erledigt'}</button><div class="pp-grid">`
         + `<label>Stopp Nr.<select data-f="pos" data-id="${a.id}">${route.map((_, i) => `<option value="${i}"${i === p ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></label>`
         + `<label>Zeit<input type="text" inputmode="decimal" autocomplete="off" placeholder="17.30" data-f="zeit" data-id="${a.id}" value="${esc(zeitKurz(r.zeit))}"></label></div>`
         + `<label>Notiz<input type="text" maxlength="200" placeholder="z. B. Hintereingang" data-f="notiz" data-id="${a.id}" value="${esc(r.notiz || '')}"></label>`
@@ -691,6 +760,7 @@ const moveStop = (id, to) => guarded(async () => {
 });
 
 document.getElementById('map').addEventListener('click', e => {
+  const d = e.target.closest('[data-done]'); if (d && isAdmin()) { d.disabled = true; toggleDone(Number(d.dataset.done)); return; }
   const b = e.target.closest('[data-toggle]'); if (!b || !isAdmin()) return;
   const id = Number(b.dataset.toggle); b.disabled = true;
   (isOn(id) ? removeStop(id) : addStop(id)).then(() => { const inp = document.querySelector(`[data-f="zeit"][data-id="${id}"]`); if (inp) inp.focus(); });
@@ -747,18 +817,23 @@ function renderMap() {
 
   routeLayer.clearLayers(); stopLayer.clearLayers();
   if (!loaded) return;
-  legs.forEach(l => {
+  const stand = liveStand();
+  legs.forEach((l, i) => {
     if (l.pts.length < 2) return;
+    const vorbei = stand && i + 1 <= stand.last;      // bereits gegangenes Stück
     L.polyline(l.pts, {pane: 'route', color: '#fffdf9', weight: 9, opacity: .9, lineCap: 'round', lineJoin: 'round', interactive: false}).addTo(routeLayer);
-    L.polyline(l.pts, {pane: 'route', color: '#8a3a17', weight: 4.5, lineCap: 'round', lineJoin: 'round', dashArray: l.direkt ? '2 8' : null, interactive: false}).addTo(routeLayer);
+    L.polyline(l.pts, {pane: 'route', color: vorbei ? '#b9a48c' : '#8a3a17', weight: 4.5, lineCap: 'round', lineJoin: 'round', dashArray: l.direkt ? '2 8' : null, interactive: false}).addTo(routeLayer);
   });
   // Stopps am gleichen Ort zusammenfassen (z. B. zwei Adressen im selben Haus)
   const amOrt = new Map();
   route.forEach((r, i) => { const ll = ortVon(r.egaid); if (!ll) return; const k = ll.join(','); if (!amOrt.has(k)) amOrt.set(k, {ll, idx: []}); amOrt.get(k).idx.push(i); });
   amOrt.forEach(({ll, idx}) => {
-    const nr = idx.map(i => i + 1).join('·'), zeit = zeitKurz(route[idx[0]].zeit);
+    const nr = idx.map(i => i + 1).join('·'), r0 = route[idx[0]], fertig = idx.every(i => route[i].erledigt);
+    const pg = prognose(idx[0], stand);
+    const zeit = fertig ? '✓ ' + uhr(route[idx[idx.length - 1]].erledigt) : (pg ? pg.zeit : zeitKurz(r0.zeit));
+    const cls = 'stop-m' + (fertig ? ' done' : '') + (stand && idx.includes(stand.next) ? ' next' : '');
     const m = L.marker(ll, {pane: 'stopps', keyboard: true, title: `Stopp ${nr}`,
-      icon: L.divIcon({className: 'stop-m', iconSize: [0, 0], html: `<div><span class="n">${nr}</span><span class="t">${esc(zeit)}</span></div>`})});
+      icon: L.divIcon({className: cls, iconSize: [0, 0], html: `<div><span class="n">${nr}</span><span class="t">${esc(zeit)}</span></div>`})});
     m.on('click', () => { const a = idx.map(i => byId.get(route[i].egaid)).filter(Boolean); openAddrs(a, ll); });
     stopLayer.addLayer(m);
   });
@@ -790,6 +865,8 @@ function renderList() {
       .forEach(t => { const s = document.createElement('span'); s.textContent = t; stats.append(s); });
   }
   document.getElementById('list-empty').hidden = n > 0;
+  const stand = liveStand(); renderLive(stand);
+  document.getElementById('btn-reset').hidden = !admin || !stand;
   const ol = document.getElementById('route'); ol.innerHTML = '';
   if (!loaded) return;
   route.forEach((r, i) => {
@@ -803,13 +880,24 @@ function renderList() {
       }
       li.textContent = '↓ ' + t; ol.append(li);
     }
-    const a = byId.get(r.egaid), li = document.createElement('li'); li.className = 'stop';
-    const num = document.createElement('span'); num.className = 'num'; num.textContent = i + 1;
+    const a = byId.get(r.egaid), li = document.createElement('li');
+    li.className = 'stop' + (r.erledigt ? ' done' : '') + (stand && stand.next === i ? ' next' : '');
+    const num = document.createElement('span'); num.className = 'num'; num.textContent = r.erledigt ? '✓' : i + 1;
+    if (r.erledigt) num.setAttribute('aria-label', `Stopp ${i + 1}, erledigt`);
+    const pg = prognose(i, stand);
     const ent = document.createElement('div'); ent.className = 'entry';
     const go = document.createElement('button'); go.className = 'go';
-    go.innerHTML = (r.zeit ? `<span class="zeit">${esc(zeitKurz(r.zeit))}</span>` : '') + esc(a ? label(a) : `Adresse ${r.egaid}`);
+    const zt = r.erledigt ? '✓ ' + uhr(r.erledigt) : (pg ? pg.zeit : zeitKurz(r.zeit));
+    go.innerHTML = (zt ? `<span class="zeit">${esc(zt)}</span>` : '') + esc(a ? label(a) : `Adresse ${r.egaid}`);
     if (a) go.onclick = () => focusAddr(a.id);
     ent.append(go);
+    if (pg && pg.delta) { const d = document.createElement('div'); d.className = 'spaet'; d.textContent = `geplant ${zeitKurz(r.zeit)}, ${verschiebung(pg.delta)}`; ent.append(d); }
+    if (admin) {
+      const b = document.createElement('button'); b.className = 'done-btn' + (r.erledigt ? ' on' : '');
+      b.textContent = r.erledigt ? 'rückgängig' : 'Erledigt';
+      b.setAttribute('aria-label', `${a ? label(a) : 'Stopp ' + (i + 1)}: ${r.erledigt ? 'Erledigt rückgängig machen' : 'als erledigt markieren'}`);
+      b.onclick = () => { b.disabled = true; toggleDone(r.egaid); }; ent.append(b);
+    }
     if (r.notiz) { const d = document.createElement('div'); d.className = 'hint'; d.textContent = r.notiz; ent.append(d); }
     if (!a) { const d = document.createElement('div'); d.className = 'out'; d.textContent = 'Nicht im Adressverzeichnis gefunden'; ent.append(d); }
     const ord = document.createElement('div'); ord.className = 'ord';
@@ -914,9 +1002,9 @@ function renderAdmin() {
 /* CSV */
 document.getElementById('btn-csv').onclick = () => {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
-  const rows = [['Stopp', 'Zeit', 'Strasse', 'Nr', 'Notiz', 'Weg zum nächsten Stopp', 'Gehzeit (Min.)', 'EGAID'].map(q).join(';')];
+  const rows = [['Stopp', 'Zeit', 'Strasse', 'Nr', 'Notiz', 'Weg zum nächsten Stopp', 'Gehzeit (Min.)', 'Erledigt um', 'EGAID'].map(q).join(';')];
   route.forEach((r, i) => { const a = byId.get(r.egaid) || {}, l = legs[i];
-    rows.push([i + 1, zeitKurz(r.zeit), a.str || '', a.nr || '', r.notiz || '', l ? Math.round(l.dist) + ' m' : '', l ? gehMin(l.dist) : '', r.egaid].map(q).join(';')); });
+    rows.push([i + 1, zeitKurz(r.zeit), a.str || '', a.nr || '', r.notiz || '', l ? Math.round(l.dist) + ' m' : '', l ? gehMin(l.dist) : '', r.erledigt ? uhr(r.erledigt) : '', r.egaid].map(q).join(';')); });
   const blob = new Blob(['﻿' + rows.join('\r\n')], {type: 'text/csv;charset=utf-8'});
   const url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url; link.download = `nikolaus-route-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -941,22 +1029,34 @@ function fitQuartier() {
 }
 
 /* Start */
-async function loadRoute(quiet) {
+let letzterStand = '';
+async function loadRoute(quiet, live) {
   const st = document.getElementById('status');
   try {
     const rows = await db.list();
-    route = rows.map(r => ({egaid: Number(r.egaid), reihenfolge: r.reihenfolge, zeit: r.zeit || null, notiz: r.notiz || '', saved: r.reihenfolge}))
+    const sig = JSON.stringify(rows) + isAdmin();
+    if (live && loaded && sig === letzterStand) return;       // nichts Neues
+    letzterStand = sig;
+    route = rows.map(r => ({egaid: Number(r.egaid), reihenfolge: r.reihenfolge, zeit: r.zeit || null, notiz: r.notiz || '', erledigt: r.erledigt_am || null, saved: r.reihenfolge}))
       .sort((x, y) => x.reihenfolge - y.reihenfolge);
     loaded = true; st.className = 'status';
     st.textContent = DEMO ? 'Demo-Modus: Keine Datenbank verbunden. Änderungen bleiben in diesem Browser.' : '';
   } catch (e) {
+    if (live) return;                         // Fehler bei der Live-Aktualisierung: Anzeige behalten
     route = []; loaded = false;
     if (e.privat) { renderAll(); return; }   // Besucher, Route nicht freigegeben: Anmeldehinweis zeigen
     if (!quiet) { st.textContent = e.setup ? e.message : 'Route konnte nicht geladen werden. ' + e.message; st.className = 'status err'; }
     if (!isAdmin()) renderAdmin();
   }
-  renderAll(); refreshPopup();
+  renderAll();
+  // Bei der Live-Aktualisierung ein offenes Popup nicht neu zeichnen, während jemand darin tippt
+  const pe = popup.getElement && popup.getElement();
+  if (!(live && pe && pe.contains(document.activeElement))) refreshPopup();
 }
+// Live: alle 30 Sekunden nachladen, solange die Seite sichtbar ist
+const LIVE_MS = 30000;
+setInterval(() => { if (!document.hidden) loadRoute(true, true); }, LIVE_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadRoute(true, true); });
 fitQuartier(); updateArrow(); updateStreetLabels(); updateZoomClasses();
 map.on('rotate zoomend moveend', updateStreetLabels);
 map.on('zoomend', updateZoomClasses);
