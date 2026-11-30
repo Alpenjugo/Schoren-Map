@@ -3853,7 +3853,14 @@ const db = {
   async login(email, password) {
     if (DEMO) { this.session = {demo: true, email, access_token: 'demo', expires_at: Date.now() / 1000 + 86400}; store.set(SESSION_KEY, this.session); return; }
     const r = await fetch(`${API}/auth/v1/token?grant_type=password`, {method: 'POST', headers: this.headers(false), body: JSON.stringify({email, password})});
-    if (!r.ok) throw new Error(r.status === 400 ? 'E-Mail oder Passwort stimmt nicht.' : 'Anmeldung nicht möglich. Versuche es später noch einmal.');
+    if (!r.ok) {
+      let j = {}; try { j = await r.json(); } catch (e) {}
+      const code = j.error_code || j.code || '', msg = (j.msg || j.error_description || j.message || '').toLowerCase();
+      if (code === 'email_not_confirmed' || msg.includes('not confirmed'))
+        throw new Error('Dieses Konto ist noch nicht bestätigt. In Supabase unter Authentication → Users die E-Mail bestätigen.');
+      if (r.status === 429) throw new Error('Zu viele Versuche. Warte einige Minuten und versuche es dann noch einmal.');
+      throw new Error(r.status === 400 ? 'E-Mail oder Passwort stimmt nicht.' : 'Anmeldung nicht möglich. Versuche es später noch einmal.');
+    }
     this.setSession(await r.json());
   },
   setSession(j) {
